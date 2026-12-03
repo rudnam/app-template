@@ -4,15 +4,24 @@ Go API (`internal/`, one package per feature), PostgreSQL, and a React + TypeScr
 
 ## Verify your work before calling it done
 
+**Use GitHub CI whenever possible instead of local `./verify.sh` scripts.** Do not run `./verify.sh`, `./verify.sh go`, or `./verify.sh e2e` locally unless the user explicitly asks or you can't push:
+
+1. Commit, push your branch (never `main`), and open a **draft** pull request if the branch doesn't have one yet.
+2. Follow it with `gh pr checks <number> --watch`.
+3. Read the CI results and any `e2e-results` screenshots before reporting done.
+
+For quick host checks while iterating, use `go vet ./...`, targeted `go test ./internal/<pkg>`, and `cd web && npm run build`. Plain `go test ./...` on the host **skips** the integration tests (they need `TEST_DATABASE_URL`); let CI run them.
+
+Only run `./verify.sh` locally if the user explicitly asks for it or you can't push:
+
 ```sh
-./verify.sh                 # everything: go vet, all Go tests, browser tests
+./verify.sh                 # everything: go vet, all Go tests, browser tests (prefer CI)
 ./verify.sh go              # Go only
 ./verify.sh e2e -g notes    # browser tests only; extra args go to `playwright test`
 ```
 
 - It needs only Docker. It builds the working tree, runs it against a throwaway database, and tears everything down. It ends with `VERIFY PASSED` or `VERIFY FAILED`. CI runs the same script on every push and pull request.
-- Plain `go test ./...` on the host **skips** the integration tests (they need `TEST_DATABASE_URL`). `./verify.sh go` runs them.
-- The Docker build type-checks the frontend, so a TypeScript error fails `./verify.sh`. Quick check on the host: `cd web && npm run build`.
+- The Docker build type-checks the frontend, so a TypeScript error fails `./verify.sh`.
 - When a browser test fails, its screenshot is at `e2e/test-results/<test>/test-failed-1.png`. Read it before guessing.
 - Report what the run actually printed. If something was skipped or couldn't run, say so.
 
@@ -21,8 +30,8 @@ Go API (`internal/`, one package per feature), PostgreSQL, and a React + TypeScr
 The user reviews changes by looking at them, not by deploying them. When you change anything visible:
 
 1. Extend a browser test in `e2e/tests/` (one file per feature; import `{ test, expect }` from `./fixtures`, which fails on any console error or CSP violation). For new screens, add a step to `e2e/tests/screens.spec.js`, which saves phone and desktop screenshots.
-2. Run `./verify.sh`, then **Read the screenshots** in `e2e/test-results/` and check the change looks right at both widths.
-3. On the user's machine, run `./preview.sh` and tell the user: "Preview at http://localhost:8081, sign in as preview@example.com / preview-password", plus what to click to see the change. In a cloud session the user can't open that address, so send them the screenshots instead. You don't need to stop it: it stops by itself after two hours (`PREVIEW_MINUTES`), when the PR from its branch is merged, and when this session ends (`.claude/hooks/session-end.sh`, which also clears anything a killed `verify.sh` left).
+2. Verify on CI, then **Read the screenshots** from CI's `e2e-results` artifact (or `e2e/test-results/` after a local run) and check the change looks right at both widths.
+3. **Do not run `./preview.sh` unless the user explicitly asks for it.** Only when the user asks for a local preview, run `./preview.sh` and tell the user: "Preview at http://localhost:8081, sign in as preview@example.com / preview-password", plus what to click to see the change. In a cloud session the user can't open that address, so send them the screenshots instead. When started, it stops by itself after two hours (`PREVIEW_MINUTES`), when the PR from its branch is merged, and when this session ends (`.claude/hooks/session-end.sh`, which also clears anything a killed `verify.sh` left).
 
 ## Rules
 
