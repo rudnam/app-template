@@ -55,6 +55,8 @@ internal fun Project.configureKotlinAndroid(android: CommonExtension<*, *, *, *,
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)
             allWarningsAsErrors.set(providers.gradleProperty("warningsAsErrors").map(String::toBoolean).orElse(false))
+            // Hilt's qualifiers on constructor properties go on the parameter and the property, as Kotlin will by default.
+            freeCompilerArgs.add("-Xannotation-default-target=param-property")
         }
     }
 }
