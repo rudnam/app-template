@@ -17,6 +17,7 @@ A web app with a Go API, a React frontend, and PostgreSQL, shipped as one Docker
 - **Database:** PostgreSQL. Migrations are embedded SQL files, applied on startup.
 - **Packaging:** one small, non-root Docker image (under 20 MB) with no shell.
 - **Android:** the same site, packaged as an app (see [android/README.md](android/README.md)).
+- **iOS:** not started; [ios/README.md](ios/README.md) lists what is ready for it.
 
 ## Quick start
 
