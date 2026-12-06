@@ -35,3 +35,15 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+
+  # The Android app's libraries and plugins (android/gradle/libs.versions.toml).
+  # These ship in the app, so the pull request comes labelled android-release:
+  # merging it releases a new APK (android/README.md, "Releases and updates").
+  - package-ecosystem: gradle
+    directory: /android
+    labels: [dependencies, android-release]
+    schedule:
+      interval: monthly
+    groups:
+      gradle:
+        patterns: ["*"]

@@ -13,17 +13,26 @@ import (
 	"github.com/francis/app-template/internal/config"
 )
 
-// The Android app runs the web app from https://localhost and signs in with
-// a bearer token instead of a cookie (internal/account/app.go).
+// The Android app signs in with a bearer token instead of a cookie
+// (internal/account/app.go). The native app sends no Origin; an app that
+// runs the web app in a web view sends https://localhost (httpx.AppOrigin).
 
 const appOrigin = "https://localhost"
 
-// appClient is the Android app: no cookie jar, its own origin, and its
-// session token once it has one.
+// appClient is the Android app: no cookie jar, no Origin, and its session
+// token once it has one.
 func appClient(t *testing.T, base string) *client {
 	return &client{t: t, base: base, http: &http.Client{}, headers: map[string]string{
-		"Origin": appOrigin, "X-App-Client": "android",
+		"X-App-Client": "android",
 	}}
+}
+
+// webViewClient is an app that runs the web app in a web view, from its
+// own origin.
+func webViewClient(t *testing.T, base string) *client {
+	c := appClient(t, base)
+	c.headers["Origin"] = appOrigin
+	return c
 }
 
 // signInApp signs the app in with a password and keeps the token.
@@ -37,11 +46,17 @@ func signInApp(t *testing.T, c *client, email string) {
 }
 
 func TestAppSignIn(t *testing.T) {
+	for name, newApp := range map[string]func(*testing.T, string) *client{"native": appClient, "web view": webViewClient} {
+		t.Run(name, func(t *testing.T) { testAppSignIn(t, newApp) })
+	}
+}
+
+func testAppSignIn(t *testing.T, newApp func(*testing.T, string) *client) {
 	ts := newTestServer(t)
 	newClient(t, ts).signup("alice@example.com")
 
 	// Signing in answers with a token and sets no cookie.
-	app := appClient(t, ts.URL)
+	app := newApp(t, ts.URL)
 	signInApp(t, app, "alice@example.com")
 	var me struct{ Email, Token string }
 	if code := app.do("GET", "/api/me", nil, &me); code != 200 || me.Email != "alice@example.com" || me.Token != "" {

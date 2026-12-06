@@ -12,3 +12,4 @@ verify.sh
 preview.sh
 web/node_modules
 web/dist
+downloads

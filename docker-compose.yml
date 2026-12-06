@@ -51,6 +51,13 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # The Android app's APK, offered at /download/app-template.apk and to the
+      # app as an update while the file exists; until then, nothing is
+      # offered. In production, rudnam-infra's rudnam-downloads copies it into
+      # downloads/ beside this file, and android/publish.sh puts it there.
+      ANDROID_APK: /downloads/app-template.apk
+    volumes:
+      - ./downloads:/downloads:ro
     # No ports here; the deploy/ layer decides how traffic reaches the app.
 
 volumes:
