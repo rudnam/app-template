@@ -33,6 +33,8 @@ func init() {
 func New(cfg config.Config, conn *sql.DB, static fs.FS, version string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health(conn, version))
+	mux.Handle("GET /api/downloads", downloads(cfg.AndroidAPK))
+	mux.Handle("GET "+apkPath, apk(cfg.AndroidAPK))
 	if cfg.AndroidPackage != "" {
 		mux.Handle("GET /.well-known/assetlinks.json", assetLinks(cfg.AndroidPackage, cfg.AndroidCertFingerprints))
 	}

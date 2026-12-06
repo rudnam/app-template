@@ -41,6 +41,10 @@ type Config struct {
 	// full screen. See android/README.md.
 	AndroidPackage          string
 	AndroidCertFingerprints []string
+	// AndroidAPK is the path of the Android app's APK. While the file
+	// exists, the site offers it for download and tells the app its
+	// version, so copies installed from it update. Empty offers nothing.
+	AndroidAPK string
 	// GoogleClientID and GoogleClientSecret turn on Sign in with Google.
 	// They need PublicOrigin, which gives the callback address.
 	GoogleClientID     string
@@ -75,6 +79,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AuthRateLimit:           r.positiveInt("AUTH_RATE_LIMIT", 10),
 		AndroidPackage:          r.str("ANDROID_PACKAGE", ""),
 		AndroidCertFingerprints: r.list("ANDROID_CERT_FINGERPRINTS"),
+		AndroidAPK:              r.str("ANDROID_APK", ""),
 		GoogleClientID:          r.str("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:      r.str("GOOGLE_CLIENT_SECRET", ""),
 		SMTPHost:                r.str("SMTP_HOST", ""),
