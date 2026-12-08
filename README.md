@@ -16,7 +16,8 @@ A web app with a Go API, a React frontend, and PostgreSQL, shipped as one Docker
 - **Frontend:** React + TypeScript, bundled by Vite and embedded in the Go binary. An introduction page at `/` and the app at `/app/`, both in English and Japanese. Installable as a PWA.
 - **Database:** PostgreSQL. Migrations are embedded SQL files, applied on startup.
 - **Packaging:** one small, non-root Docker image (under 20 MB) with no shell.
-- **Android:** the same site, packaged as an app (see [android/README.md](android/README.md)).
+- **Android:** a native app (Kotlin, Jetpack Compose, Material 3) on the same API, with sign-in and the notes example (see [android/README.md](android/README.md)). The website stays for browsers; nothing of it is inside the app.
+- **iOS:** not started; [ios/README.md](ios/README.md) lists what is ready for it.
 
 ## Quick start
 
@@ -47,7 +48,7 @@ PREVIEW_MINUTES=0 ./preview.sh        # keep it until `down` (default: it stops 
 
 Sign in as `preview@example.com` / `preview-password`. A fresh preview comes with some sample data (`e2e/seed`, which adds it through the API). The preview runs exactly the image production would run, in its own Compose project with its own database, so it cannot touch the live app or its data. `/healthz` shows which version you are looking at. It cleans up after itself: it stops, data and all, after two hours, when a pull request from the branch it shows is merged (it asks GitHub every minute, through the `gh` CLI if it is signed in), or when the Claude Code session in that folder ends. `verify.sh` tears its stack down when it exits, and clears what a killed run left before it starts. Both share one Go module and build cache per app (Docker volumes `app-template-gomod` and `app-template-gobuild`), so a run compiles only what changed.
 
-You can also skip running anything: `./verify.sh` saves screenshots of the main screens at phone and desktop width in `e2e/test-results/`, and CI attaches them to every push and pull request as the `e2e-results` artifact.
+You can also skip running anything: `./verify.sh` saves screenshots of the main screens at phone and desktop width in `e2e/test-results/`, and CI attaches them to every push and pull request as the `e2e-results` artifact. On a pull request, `./ci-results.sh <number>` downloads them and the Android app's screens into `ci-results/pr-<number>/` (this works from a Claude Code cloud session, where `gh run download` is blocked).
 
 ### Frontend hot reload
 
@@ -64,6 +65,7 @@ After Go changes, run `docker compose up -d --build` again.
 Production runs on AWS: one EC2 instance behind CloudFront, shared with the other rudnam apps. The infrastructure, backups and server access are in [rudnam/rudnam-infra](https://github.com/rudnam/rudnam-infra).
 
 - **Deploy:** push to `main`. CI (`.github/workflows/ci.yml`) runs `./verify.sh`, builds the image, pushes it to ECR and starts it on the instance with `deploy/aws.yml`. A failed check stops the deploy.
+- **Android app:** released separately, when a pull request labelled `android-release` is merged and CI passes (android/README.md, "Releases and updates"). The server offers the APK and tells installed copies about updates.
 - **Roll back:** Actions → CI → **Run workflow** on `main`, with the full SHA of an earlier commit. It reuses that commit's image, or rebuilds it.
 - **Settings and secrets:** the production `.env` is the SSM parameter `/rudnam/app-template/env`, not a file in this repo.
 - **Backups:** nightly database dumps (kept 30 days) and daily disk snapshots (7 days). `./preview.sh --restore <dump>.sql.gz` runs a change against one.
@@ -78,6 +80,7 @@ Until these steps are done, CI only verifies: the deploy job waits for the repos
 3. Give the repository the deploy credentials: `scripts/rotate-github-key.sh` in rudnam-infra (it covers every app in `apps`), then set the variables `AWS_DEPLOY_ROLE_ARN` and `DEPLOY_BUCKET` from `terraform output`.
 4. Push to `main` and check the deploy job.
 5. Set `live = true`, plan and apply. That points the app's DNS name at CloudFront and adds it to Caddy.
+6. For the Android app's download, `rudnam-downloads` in rudnam-infra must know the app, so it copies `downloads/app-template/` from the deploy bucket into `downloads/` beside the app's Compose files (where `ANDROID_APK` points). Then set up the `android-release` environment (android/README.md, "Releases and updates").
 
 ## Contributing
 
@@ -102,7 +105,8 @@ All settings are environment variables (read in `internal/config`).
 | `PUBLIC_ORIGIN` | empty | The site's public address, e.g. `https://app.example.com`. Accepted by the CSRF check even if a proxy changes `Host`. |
 | `ALLOW_SIGNUP` | `true` | Set `false` to stop new accounts being created. |
 | `AUTH_RATE_LIMIT` | `10` | Sign-in and sign-up attempts per minute per client IP. |
-| `ANDROID_PACKAGE`, `ANDROID_CERT_FINGERPRINTS` | empty | Publish `/.well-known/assetlinks.json` for the Android app. See [android/README.md](android/README.md). |
+| `ANDROID_PACKAGE`, `ANDROID_CERT_FINGERPRINTS` | empty | The Android app's package and signing certificates: Google sign-in returns to `<package>://`, and `/.well-known/assetlinks.json` lists them. See [android/README.md](android/README.md). |
+| `ANDROID_APK` | empty | The Android app's APK (`docker-compose.yml` sets `/downloads/app-template.apk`). While the file exists, the site offers it at `/download/app-template.apk`, and copies of the app installed from it are told its version and update from it. Without the setting or the file, nothing is offered. See [android/README.md](android/README.md). |
 | `DEMO` | as `ALLOW_SIGNUP` | Offer "Try the demo": each visitor gets a throwaway account with sample data in their language (`internal/demo`), without signing up. It has no password and is deleted when they end it or after a day. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Show "Continue with Google" on the sign-in page. Needs `PUBLIC_ORIGIN`. See [Sign in with Google](#sign-in-with-google). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | empty, `587` | Email a link to confirm each new account's address, and links to reset forgotten passwords (port 587 with STARTTLS, or 465). `MAIL_FROM` is e.g. `App Template <no-reply@example.com>`. Needs `PUBLIC_ORIGIN`. Without these, nobody is asked to confirm, and "Forgot your password?" isn't offered. |
@@ -136,13 +140,17 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
 | `internal/demo/` | Fills a demo account with sample data: the example's notes, in English and Japanese. Fill your own feature's instead. |
 | `internal/notes/` | Feature: **the example**. A per-user list of notes. |
-| `internal/server/` | Wires the features into one handler; serves the web app. Its tests run the whole API against a real database. |
+| `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database. |
 | `internal/testdb/` | Gives integration tests an empty, migrated database. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
 | `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. Its Japanese is in each element's `data-ja`. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |
 | `.claude/` | Claude Code hooks: make Docker work in cloud sessions, and stop this folder's preview when a session ends. |
 | `deploy/` | Where the app runs: `local.yml` (this machine) and `aws.yml` (production). |
+| `downloads/` | Where the server finds the APK it offers (`ANDROID_APK`); empty in the repository. |
+| `android/` | The native Android app: `app/` (the activity, navigation), `feature/*` (signing in, and the notes example) and `core/*` (models, the API client, the phone's copy of the data, repositories, the design system). See [android/README.md](android/README.md). |
+| `.github/` | CI (`workflows/ci.yml`: verify, the Android app, deploy), the Android release workflows (`android-*.yml`), Dependabot, and `pr-results.sh`, which attaches a pull request's screenshots for `ci-results.sh`. |
+| `ci-results.sh` | Downloads a pull request's CI screenshots (browser tests and Android screens). |
 
 ### Adding a feature
 
@@ -154,6 +162,7 @@ Follow the notes example; a feature is about five files:
 4. `internal/server/<name>_test.go`: API tests against the real database.
 5. `web/src/api.ts` (types and calls), `web/src/features/<name>/` (the page), and `e2e/tests/<name>.spec.js` (a browser test).
 6. Optionally, sample data for the preview in `e2e/seed/main.go`.
+7. Optionally, the feature in the Android app: its calls in `android/core/network`, a repository in `android/core/data`, and an `android/feature/<name>` module with its screen and strings in English and Japanese (android/README.md, "How the app is built"). The app can be months old on a phone, so the API must stay backward compatible.
 
 ### Translating
 
@@ -163,7 +172,7 @@ The language follows the device until someone picks one (the picker in the top b
 
 ### Removing the example
 
-Delete `internal/notes/`, `internal/db/migrations/002_notes.sql`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/ja.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
+Delete `internal/notes/`, `internal/db/migrations/002_notes.sql`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/ja.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). In the Android app, delete `android/feature/notes` and its line in `android/settings.gradle.kts`, and remove the notes parts of `android/core/*` and the app's navigation. Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
 
 ## API
 
@@ -175,15 +184,17 @@ Delete `internal/notes/`, `internal/db/migrations/002_notes.sql`, `internal/serv
 | DELETE | `/api/me` | user | `204`. Deletes the account and all its data. Body `{password}`, or `{email}` for accounts without a password. |
 | GET | `/api/auth/options` | – | `{google, demo, reset}`: which ways to sign in exist, whether visitors can try a demo, and whether a forgotten password can be reset by email |
 | POST | `/api/demo` | – | Body `{tz}` (the visitor's time zone). Signs in to a new demo account filled with sample data, in the `Accept-Language` language; `201` with `/api/me`'s answer. Only when `DEMO` is on; rate-limited like sign-up. |
-| GET | `/api/auth/google`, `/api/auth/google/callback` | – | Sign in with Google (redirects) |
+| GET | `/api/auth/google`, `/api/auth/google/callback` | – | Sign in with Google (redirects). The Android app adds `app_challenge` (and `app_variant=preview` from the preview build) and is sent back to `<package>://auth` (`internal/account/app.go`). |
 | GET | `/api/verify-email?token=` | – | The link in a confirmation email; redirects to the app |
 | POST | `/api/verify-email` | user | `204`. Sends the confirmation email again. |
 | POST | `/api/password/forgot` | – | Body `{email}`. `204` whether or not an account uses it; if one does, a link to `/app/#/reset?token=…` is emailed (at most one a minute). `404` without the `SMTP_*` settings. Rate-limited like sign-in. |
 | POST | `/api/password/reset` | – | Body `{token, password}`, the token from that link (single use, an hour). Sets the password, confirms the email, ends every other session and signs in: returns `/api/me`'s answer. `400` if the link expired or was used. |
-| POST | `/api/auth/app-token` | – | For an Android app: trades the one-time code from Google sign-in in the phone's browser for a session token (`internal/account/app.go`). |
+| POST | `/api/auth/app-token` | – | For the Android app: trades the one-time code from Google sign-in in the phone's browser for a session token (`internal/account/app.go`). |
 | GET | `/api/notes` | user | `[{id, body, created_at}]`, newest first |
 | POST | `/api/notes` | user | `201` and the note. Body `{body}`. |
 | DELETE | `/api/notes/{id}` | user | `204`, or `404` |
+| GET | `/api/downloads` | – | `{android: {url, size, updated, version, version_name, changelog?} \| null}`: the APK, while there is one (`ANDROID_APK`). `version` is its `versionCode`, which the app compares with its own. `?since=<versionCode>` keeps only the `changelog` entries newer than that. |
+| GET | `/download/app-template.apk` | – | The Android app, or `404` |
 | GET | `/healthz` | – | `{status: "ok", version}` if the database is reachable, else `503` |
 
-Errors are `{"error": "message"}` with a matching status code. Requests that change data must come from the site itself (the `Origin` check), and the session cookie is `HttpOnly` and `SameSite=Lax`.
+Errors are `{"error": "message"}` with a matching status code. Requests that change data must come from the site itself (the `Origin` check) or carry the Android app's bearer token, and the session cookie is `HttpOnly` and `SameSite=Lax`.

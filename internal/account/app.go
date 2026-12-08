@@ -1,19 +1,23 @@
 package account
 
-// The Android app (android/, Capacitor) runs the web app from its own files,
-// so its requests to the API are cross-site and carry no cookie. Instead it
-// sends the X-App-Client header when signing in, gets the session token
-// in the JSON answer, and sends it back as "Authorization: Bearer <token>".
-// Bearer tokens are never sent by a browser on its own, so these requests
-// need no CSRF protection.
+// The Android app (android/) is a native app, not a browser: its requests
+// carry no Origin and no cookie. Instead it sends the X-App-Client header
+// when signing in, gets the session token in the JSON answer, and sends it
+// back as "Authorization: Bearer <token>". Bearer tokens are never sent by a
+// browser on its own, so these requests need no CSRF protection, and a
+// request without an Origin passes httpx.CheckOrigin.
 //
-// Google doesn't allow signing in inside an app's web view, so the app
-// opens the phone's browser instead, like OAuth for native apps (RFC 8252,
+// Google doesn't allow signing in inside an app, so the app opens the
+// phone's browser instead, like OAuth for native apps (RFC 8252,
 // RFC 7636): it keeps a random secret and opens /api/auth/google with the
 // secret's hash (app_challenge). When Google sends the browser back, the
 // server redirects it to <package>://auth?code=…, which Android hands to the
 // app, and the app trades the code and its secret for a session token. A
 // code another app intercepts is useless without the secret.
+//
+// The pull-request preview build installs beside the real app under
+// <package>.preview, so it sends app_variant=preview and is sent back to
+// its own scheme; otherwise the real app would get its sign-in.
 
 import (
 	"context"
@@ -60,9 +64,18 @@ func appChallenge(s string) []byte {
 	return b
 }
 
-// appRedirect is where Google sign-in sends the browser back to the app.
-func (h *Handler) appRedirect(q url.Values) string {
-	return h.cfg.AppScheme + "://auth?" + q.Encode()
+// appVariants are the builds that may ask to be sent back: "" is the real
+// app, and each other one installs as <package>.<variant>.
+var appVariants = map[string]bool{"": true, "preview": true}
+
+// appRedirect is where Google sign-in sends the browser back to the app's
+// build variant.
+func (h *Handler) appRedirect(variant string, q url.Values) string {
+	scheme := h.cfg.AppScheme
+	if variant != "" {
+		scheme += "." + variant
+	}
+	return scheme + "://auth?" + q.Encode()
 }
 
 // appToken trades a code from the Google sign-in and the secret behind its

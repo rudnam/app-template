@@ -16,7 +16,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Addr != ":8080" || !c.SecureCookies || c.TrustProxy || !c.AllowSignup ||
-		c.AuthRateLimit != 10 || c.LogLevel != slog.LevelInfo {
+		c.AuthRateLimit != 10 || c.LogLevel != slog.LevelInfo || c.AndroidAPK != "" {
 		t.Errorf("defaults = %+v", c)
 	}
 }
@@ -30,12 +30,14 @@ func TestParsesValues(t *testing.T) {
 		"AUTH_RATE_LIMIT":           "1000",
 		"ANDROID_PACKAGE":           "com.example.app",
 		"ANDROID_CERT_FINGERPRINTS": " AA:BB , CC:DD,",
+		"ANDROID_APK":               "/downloads/app.apk",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.SecureCookies || c.PublicOrigin != "https://app.example.com" || c.LogLevel != slog.LevelDebug ||
-		c.AuthRateLimit != 1000 || len(c.AndroidCertFingerprints) != 2 || c.AndroidCertFingerprints[1] != "CC:DD" {
+		c.AuthRateLimit != 1000 || len(c.AndroidCertFingerprints) != 2 || c.AndroidCertFingerprints[1] != "CC:DD" ||
+		c.AndroidAPK != "/downloads/app.apk" {
 		t.Errorf("parsed = %+v", c)
 	}
 }

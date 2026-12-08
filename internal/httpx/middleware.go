@@ -44,11 +44,15 @@ func SecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// AppOrigin is where the Android app (Capacitor) runs the web app from.
+// AppOrigin is the origin of a web-view app that runs a bundled copy of the
+// web app (Capacitor serves it from https://localhost). The native Android
+// app (android/) isn't a browser and sends no Origin, so it needs neither
+// this nor AllowApp; they stay for apps built the web-view way, which may
+// still be installed.
 const AppOrigin = "https://localhost"
 
-// AllowApp lets the Android app call the API across origins (CORS). It
-// sends a bearer token, never cookies, so credentials stay off.
+// AllowApp lets a web-view app at AppOrigin call the API across origins
+// (CORS). It sends a bearer token, never cookies, so credentials stay off.
 func AllowApp(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != AppOrigin || !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -95,7 +99,7 @@ func CheckOrigin(publicOrigin string) func(http.Handler) http.Handler {
 
 func sameOrigin(origin, host, publicOrigin string) bool {
 	if origin == AppOrigin {
-		return true // the Android app, which signs in with a bearer token, not a cookie
+		return true // a web-view app, which signs in with a bearer token, not a cookie
 	}
 	if u, err := url.Parse(origin); err == nil && u.Host == host {
 		return true

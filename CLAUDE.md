@@ -25,6 +25,19 @@ Only run `./verify.sh` locally if the user explicitly asks for it or you can't p
 - When a browser test fails, its screenshot is at `e2e/test-results/<test>/test-failed-1.png`. Read it before guessing.
 - Report what the run actually printed. If something was skipped or couldn't run, say so.
 
+### Android changes
+
+`verify.sh` doesn't cover the native Android app (`android/`, android/README.md). It needs JDK 21 and the Android SDK:
+
+```sh
+cd android && ./gradlew :feature:notes:testDebugUnitTest --tests '*Notes*'   # one module while working
+cd android && ./gradlew assembleRelease assemblePreview testDebugUnitTest lintNative --continue -Proborazzi.test.record=true   # what CI runs
+```
+
+- With `-Proborazzi.test.record=true` the tests draw every screen into each module's `build/outputs/roborazzi/`. **Read those PNGs** for any visible change, as you would the browser screenshots.
+- If you can't run Gradle here, push and let CI's `android` job run it. On a pull request it comments with a link to the preview APK ("App Template Preview", installs beside the real app; send that link to the user), and `./ci-results.sh <number>` downloads the screenshots into `ci-results/pr-<number>/`. Report what CI printed.
+- A pull request that changes the app (not only its tests or docs) gets the `android-release` label, so merging it releases the app; `android-release-label.yml` adds it. For user-visible changes, put a `## What's new` bullet list (and optionally `## 新機能`) in the description: it becomes the release notes.
+
 ## Show the user what changed
 
 The user reviews changes by looking at them, not by deploying them. When you change anything visible:
