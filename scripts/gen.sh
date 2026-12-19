@@ -17,10 +17,11 @@ project=${PWD##*/}; project=${project,,}
 
 user="$(id -u):$(id -g)"
 docker run --rm -u "$user" -v "$PWD:/src" -w /src "$SQLC_IMAGE" generate
-docker run --rm -u "$user" -v "$PWD:/src" -w /src -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
-  -e GOCACHE=/root/.cache/go-build -e GOMODCACHE=/go/pkg/mod \
+# As root, for the Go caches shared with verify.sh; then the output is handed
+# back to whoever runs this.
+docker run --rm -v "$PWD:/src" -w /src -e GOFLAGS=-buildvcs=false \
   -v "$project-gomod:/go/pkg/mod" -v "$project-gobuild:/root/.cache/go-build" \
-  "$GO_IMAGE" go run "$TYGO" generate
+  "$GO_IMAGE" sh -c "go run $TYGO generate && chown -R $user web/src/gen"
 
 if [[ ${1:-} == check ]]; then
   # Files the run changed or added, compared with what git has (staged counts).
