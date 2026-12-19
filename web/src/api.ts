@@ -2,31 +2,11 @@
 import { serverText } from './i18n';
 import { language } from './language';
 
-export interface Me {
-  email: string;
-  /** False for accounts that only sign in with Google. */
-  has_password: boolean;
-  /** The server emailed a link to confirm the address, and it hasn't been opened yet. */
-  confirm_email: boolean;
-  /** A throwaway demo account full of sample data, deleted within a day. */
-  demo?: boolean;
-}
-
-/** The ways this server offers to sign in. */
-export interface AuthOptions {
-  google: boolean;
-  /** Visitors can try a demo without an account. */
-  demo?: boolean;
-  /** A forgotten password can be reset by email. */
-  reset?: boolean;
-}
-
-export interface Note {
-  id: number;
-  body: string;
-  /** ISO 8601 timestamp. */
-  created_at: string;
-}
+// The JSON types come from the Go server (each feature's api.go), generated
+// by scripts/gen.sh into gen/, so they can't drift from it.
+import type { AuthOptions, Me } from './gen/account';
+import type { Note } from './gen/notes';
+export type { AuthOptions, Me, Note };
 
 /** An error response from the API; message is safe to show the user. */
 export class ApiError extends Error {
