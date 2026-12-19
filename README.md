@@ -157,7 +157,7 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 Follow the notes example; a feature is about five files:
 
 1. `internal/db/migrations/00N_<name>.sql`: the tables, numbered one above the highest. Never edit a migration that has been deployed, and never reuse a number, even a deleted one's: a database that ran it would skip the new file.
-2. `internal/<name>/queries.sql`: the feature's SQL, every query scoped by user, then an entry for it in `sqlc.yaml` and `scripts/gen.sh`, which writes `queries.sql.go`. Write SQL that SQLite and PostgreSQL share (see [Writing SQL](#writing-sql)).
+2. `internal/<name>/queries.sql`: the feature's SQL, every query scoped by user, then an entry for it in `sqlc.yaml`; `scripts/gen.sh` writes `queries.sql.go`. Write SQL that SQLite and PostgreSQL share (see [Writing SQL](#writing-sql)).
 3. `internal/<name>/api.go`: the JSON types the feature sends, then an entry in `tygo.yaml`; `scripts/gen.sh` writes them as TypeScript into `web/src/gen/`.
 4. `internal/<name>/<name>.go`: a `Store` (a thin layer over the generated queries) and a `Handler` with `Register(mux, requireUser)`. Handlers return errors: `httpx.Errorf(404, "...")` reaches the user, and anything else becomes a logged 500.
 5. One line in `internal/server/server.go` to register it.
