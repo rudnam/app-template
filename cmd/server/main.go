@@ -44,7 +44,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	conn, err := db.Open(ctx, cfg.DatabaseURL, 60*time.Second)
+	conn, err := db.Open(ctx, cfg.DatabasePath)
 	if err != nil {
 		return err
 	}

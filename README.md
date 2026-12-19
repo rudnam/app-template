@@ -10,11 +10,11 @@
 > Everything below is the new app's README; this box is removed from the copy.
 <!-- template:end -->
 
-A web app with a Go API, a React frontend, and PostgreSQL, shipped as one Docker image.
+A web app with a Go API, a React frontend, and SQLite, shipped as one Docker image.
 
-- **Backend:** Go, standard library plus one PostgreSQL driver (`github.com/lib/pq`).
+- **Backend:** Go, standard library plus one SQLite driver (`modernc.org/sqlite`, pure Go, so the binary stays static). Queries are plain SQL in each feature's `queries.sql`, turned into typed Go by [sqlc](https://sqlc.dev).
 - **Frontend:** React + TypeScript, bundled by Vite and embedded in the Go binary. An introduction page at `/` and the app at `/app/`, both in English and Japanese. Installable as a PWA.
-- **Database:** PostgreSQL. Migrations are embedded SQL files, applied on startup.
+- **Database:** SQLite, in WAL mode, in the file `/data/app.db` on the app's volume; in production, Litestream on the host streams every change to S3. Migrations are embedded SQL files, applied on startup.
 - **Packaging:** one small, non-root Docker image (under 20 MB) with no shell.
 - **Android:** a native app (Kotlin, Jetpack Compose, Material 3) on the same API, with sign-in and the notes example (see [android/README.md](android/README.md)). The website stays for browsers; nothing of it is inside the app.
 - **iOS:** not started; [ios/README.md](ios/README.md) lists what is ready for it.
@@ -41,7 +41,7 @@ docker compose up -d --build    # http://localhost:8080
 ```sh
 ./preview.sh                          # what's in the working tree right now
 ./preview.sh --ref ai/new-feature     # a branch, without checking it out
-./preview.sh --restore backup.sql.gz  # with a copy of production data (see Backups)
+./preview.sh --restore app.db        # with a copy of production data (see Backups)
 ./preview.sh down                     # stop it and delete its data
 PREVIEW_MINUTES=0 ./preview.sh        # keep it until `down` (default: it stops after 120 minutes)
 ```
@@ -68,7 +68,7 @@ Production runs on AWS: one EC2 instance behind CloudFront, shared with the othe
 - **Android app:** released separately, when a pull request labelled `android-release` is merged and CI passes (android/README.md, "Releases and updates"). The server offers the APK and tells installed copies about updates.
 - **Roll back:** Actions → CI → **Run workflow** on `main`, with the full SHA of an earlier commit. It reuses that commit's image, or rebuilds it.
 - **Settings and secrets:** the production `.env` is the SSM parameter `/rudnam/app-template/env`, not a file in this repo.
-- **Backups:** nightly database dumps (kept 30 days) and daily disk snapshots (7 days). `./preview.sh --restore <dump>.sql.gz` runs a change against one.
+- **Backups:** Litestream on the host streams the database to S3 as it changes (30 days of history, restore-tested every night), and the disk is snapshotted daily (7 days). `litestream restore` gives an `app.db` (rudnam-infra README), and `./preview.sh --restore app.db` runs a change against it.
 - **Migrations** run on startup and only go forward, and a deploy briefly runs the old and new versions side by side. So every migration must keep the previous release working: adding a table, a nullable column or a column with a default is safe; renaming or dropping a column takes two releases (stop using it, then drop it). Don't roll back past a commit that changed the schema.
 
 ### Put a new app on AWS
@@ -76,7 +76,7 @@ Production runs on AWS: one EC2 instance behind CloudFront, shared with the othe
 Until these steps are done, CI only verifies: the deploy job waits for the repository's `AWS_DEPLOY_ROLE_ARN` variable.
 
 1. In rudnam-infra, add the app to `apps` in `terraform/variables.tf` with `live = false`, then `terraform plan` and `apply`. That creates its ECR repository and lets the deploy role and the server use it.
-2. Store its production settings: `.env.example`'s variables with real values, as the SecureString `/rudnam/app-template/env` (rudnam-infra README, "App secrets"). Give it a new `POSTGRES_PASSWORD` (`openssl rand -base64 32`).
+2. Store its production settings: `.env.example`'s variables with real values, as the SecureString `/rudnam/app-template/env` (rudnam-infra README, "App secrets").
 3. Give the repository the deploy credentials: `scripts/rotate-github-key.sh` in rudnam-infra (it covers every app in `apps`), then set the variables `AWS_DEPLOY_ROLE_ARN` and `DEPLOY_BUCKET` from `terraform output`.
 4. Push to `main` and check the deploy job.
 5. Set `live = true`, plan and apply. That points the app's DNS name at CloudFront and adds it to Caddy.
@@ -97,7 +97,7 @@ All settings are environment variables (read in `internal/config`).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | required | PostgreSQL connection URL |
+| `DATABASE_PATH` | `/data/app.db` | The SQLite database file. Keep the default in production: the host's backups expect it there. |
 | `ADDR` | `:8080` | Listen address |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout. |
 | `COOKIE_SECURE` | `true` | Send the session cookie over HTTPS only. Set `false` only for local http. |
@@ -134,14 +134,14 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 |---|---|
 | `cmd/server/` | Entry point: loads config, connects, migrates, serves, and shuts down cleanly on `SIGTERM`. |
 | `internal/config/` | Reads and validates every setting from the environment. |
-| `internal/db/` | Connection pool, migrations (`migrations/*.sql`, embedded), shared errors. |
+| `internal/db/` | Opens the SQLite database, migrations (`migrations/*.sql`, embedded), shared errors, and `db.Now()` (timestamps are stored as UTC). |
 | `internal/httpx/` | HTTP plumbing every feature shares: handlers that return errors, JSON in and out, middleware (security headers, CSRF origin check, logging, panic recovery), rate limiting. |
 | `internal/account/` | Feature: sign-up, sign-in, sessions and the `RequireUser` middleware; also Sign in with Google (`google.go`), confirming emails (`verify.go`), password reset (`reset.go`), demo accounts (`demo.go`) and an Android app's bearer-token sign-in (`app.go`). |
 | `internal/mailer/` | Sends the app's emails over SMTP (`SMTP_*`). |
 | `internal/demo/` | Fills a demo account with sample data: the example's notes, in English and Japanese. Fill your own feature's instead. |
 | `internal/notes/` | Feature: **the example**. A per-user list of notes. |
-| `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database. |
-| `internal/testdb/` | Gives integration tests an empty, migrated database. |
+| `internal/server/` | Wires the features into one handler; serves the web app and the Android app's APK (`download.go`, which reads the APK's version in `apkversion.go`). Its tests run the whole API against a real database (a fresh SQLite file per test). |
+| `internal/testdb/` | Gives each test an empty, migrated database file of its own, so plain `go test ./...` runs every test. |
 | `web/src/` | The React app: `api.ts` (typed API client), `App.tsx` (sign-in gate), `components/`, and `features/<name>/` pages. `i18n.tsx`, `language.ts` and `locales/ja.ts` translate it (below). |
 | `web/landing.html`, `web/src/landing.*` | The introduction page at `/`. Its Japanese is in each element's `data-ja`. |
 | `e2e/` | Playwright browser tests, the throwaway stack that `verify.sh` and `preview.sh` use, and `seed/`, the preview's sample data. |
@@ -157,12 +157,23 @@ The code is split by **feature**: each one owns its SQL, HTTP handlers and page.
 Follow the notes example; a feature is about five files:
 
 1. `internal/db/migrations/00N_<name>.sql`: the tables, numbered one above the highest. Never edit a migration that has been deployed, and never reuse a number, even a deleted one's: a database that ran it would skip the new file.
-2. `internal/<name>/<name>.go`: a `Store` (all the SQL, every query scoped by user) and a `Handler` with `Register(mux, requireUser)`. Handlers return errors: `httpx.Errorf(404, "...")` reaches the user, and anything else becomes a logged 500.
-3. One line in `internal/server/server.go` to register it.
-4. `internal/server/<name>_test.go`: API tests against the real database.
-5. `web/src/api.ts` (types and calls), `web/src/features/<name>/` (the page), and `e2e/tests/<name>.spec.js` (a browser test).
-6. Optionally, sample data for the preview in `e2e/seed/main.go`.
-7. Optionally, the feature in the Android app: its calls in `android/core/network`, a repository in `android/core/data`, and an `android/feature/<name>` module with its screen and strings in English and Japanese (android/README.md, "How the app is built"). The app can be months old on a phone, so the API must stay backward compatible.
+2. `internal/<name>/queries.sql`: the feature's SQL, every query scoped by user, then an entry for it in `sqlc.yaml` and `scripts/gen.sh`, which writes `queries.sql.go`. Write SQL that SQLite and PostgreSQL share (see [Writing SQL](#writing-sql)).
+3. `internal/<name>/api.go`: the JSON types the feature sends, then an entry in `tygo.yaml`; `scripts/gen.sh` writes them as TypeScript into `web/src/gen/`.
+4. `internal/<name>/<name>.go`: a `Store` (a thin layer over the generated queries) and a `Handler` with `Register(mux, requireUser)`. Handlers return errors: `httpx.Errorf(404, "...")` reaches the user, and anything else becomes a logged 500.
+5. One line in `internal/server/server.go` to register it.
+6. `internal/server/<name>_test.go`: API tests against a real database.
+7. `web/src/api.ts` (the calls, using the generated types), `web/src/features/<name>/` (the page), and `e2e/tests/<name>.spec.js` (a browser test).
+8. Optionally, sample data for the preview in `e2e/seed/main.go`.
+9. Optionally, the feature in the Android app: its calls in `android/core/network`, a repository in `android/core/data`, and an `android/feature/<name>` module with its screen and strings in English and Japanese (android/README.md, "How the app is built"). The app can be months old on a phone, so the API must stay backward compatible.
+
+### Writing SQL
+
+Queries stay in the SQL that SQLite and PostgreSQL share, so an app that ever outgrows one server moves to PostgreSQL with new migrations and a data copy, not new queries:
+
+- **Named parameters** with `sqlc.arg(name)`, never `?1` or `$1`.
+- **Times come from Go.** Pass `db.Now()` (UTC) or a time computed from it, instead of `now()`, intervals or time-zone math in SQL. Stored as UTC text, timestamps then sort and compare correctly, and tests can set the clock.
+- **Lists a query filters on get their own table.** Tags on a note, for example, are a `note_tags (note_id, tag)` table with an index on `tag`, not a JSON or array column: SQLite can't index inside JSON, and both engines read the linking table the same way. JSON text is fine for data that is only ever read whole.
+- **One writer at a time.** Each transaction starts with `BEGIN IMMEDIATE` (internal/db), so a write transaction holds the lock from its first statement; keep them short, and do slow work (HTTP calls, hashing) before opening one.
 
 ### Translating
 
@@ -172,7 +183,7 @@ The language follows the device until someone picks one (the picker in the top b
 
 ### Removing the example
 
-Delete `internal/notes/`, `internal/db/migrations/002_notes.sql`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/ja.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). In the Android app, delete `android/feature/notes` and its line in `android/settings.gradle.kts`, and remove the notes parts of `android/core/*` and the app's navigation. Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
+Delete `internal/notes/`, the `notes` table in `internal/db/migrations/001_init.sql`, its entries in `sqlc.yaml` and `tygo.yaml`, `web/src/gen/notes.ts`, `internal/server/notes_test.go`, `web/src/features/notes/` and `e2e/tests/notes.spec.js`, then remove its line in `internal/server/server.go`, the note calls in `web/src/api.ts`, the notes strings in `web/src/locales/ja.ts`, and the `<NotesPage />` in `web/src/App.tsx` (plus the note steps in `e2e/tests/screens.spec.js` and `auth.spec.js`, the sample notes in `e2e/seed/main.go`, and `internal/demo`'s). In the Android app, delete `android/feature/notes` and its line in `android/settings.gradle.kts`, and remove the notes parts of `android/core/*` and the app's navigation. Do this **before the first deploy**; afterwards, add a migration that drops the table instead.
 
 ## API
 
