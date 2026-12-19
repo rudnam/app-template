@@ -2,7 +2,7 @@
 -- columns (written from Go with db.Now()), which sort and compare as times.
 
 CREATE TABLE users (
-    id                INTEGER PRIMARY KEY,
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     email             TEXT NOT NULL UNIQUE,
     -- Empty for people who only sign in with Google: no password matches it.
     password_hash     TEXT NOT NULL,
@@ -65,7 +65,7 @@ CREATE INDEX app_codes_user_id_idx ON app_codes (user_id);
 -- The example feature (internal/notes). When you remove it before your first
 -- deploy, delete this table too; after a deploy, add a migration that drops it.
 CREATE TABLE notes (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     body       TEXT NOT NULL,
     created_at DATETIME NOT NULL
