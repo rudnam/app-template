@@ -11,6 +11,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestDefaults(t *testing.T) {
+	t.Parallel()
 	c, err := Load(env(map[string]string{}))
 	if err != nil {
 		t.Fatal(err)
@@ -23,6 +24,7 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestParsesValues(t *testing.T) {
+	t.Parallel()
 	c, err := Load(env(map[string]string{
 		"COOKIE_SECURE":             "false",
 		"PUBLIC_ORIGIN":             "https://app.example.com/",
@@ -43,6 +45,7 @@ func TestParsesValues(t *testing.T) {
 }
 
 func TestReportsEveryError(t *testing.T) {
+	t.Parallel()
 	_, err := Load(env(map[string]string{
 		"COOKIE_SECURE":    "maybe",
 		"AUTH_RATE_LIMIT":  "0",
@@ -62,6 +65,7 @@ func TestReportsEveryError(t *testing.T) {
 }
 
 func TestDemoFollowsSignup(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		env  map[string]string
 		want bool

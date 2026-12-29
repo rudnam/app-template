@@ -9,6 +9,7 @@ import (
 )
 
 func TestNotes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t)
 	alice, bob := newClient(t, ts), newClient(t, ts)
 	alice.signup("alice@example.com")
@@ -45,6 +46,7 @@ func TestNotes(t *testing.T) {
 }
 
 func TestNoteValidation(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t)
 	c := newClient(t, ts)
 	c.signup("a@example.com")
@@ -59,6 +61,7 @@ func TestNoteValidation(t *testing.T) {
 }
 
 func TestNotesNeedSignIn(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t)
 	c := newClient(t, ts)
 	if code := c.do("GET", "/api/notes", nil, nil); code != 401 {
@@ -70,6 +73,7 @@ func TestNotesNeedSignIn(t *testing.T) {
 }
 
 func TestCrossOriginWritesAreRefused(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t)
 	c := newClient(t, ts)
 	c.signup("a@example.com")
