@@ -15,7 +15,7 @@ Go API (`internal/`, one package per feature), SQLite (queries in each feature's
 2. Follow it with `gh pr checks <number> --watch`.
 3. Read the CI results and any `e2e-results` screenshots before reporting done.
 
-For quick host checks while iterating, use `go vet ./...`, `go test ./...` (every test, integration tests included: each makes its own SQLite file), and `cd web && npm run build`. After changing a `queries.sql` or an `api.go`, run `scripts/gen.sh` and commit what it writes; `./verify.sh` fails while generated code is stale.
+Run `./scripts/check.sh` after every edit (`go vet ./...`, `go test -race -count=1 ./...`, and `web` TypeScript typecheck). Every Go test, integration tests included, runs against its own SQLite file (`internal/testdb`). After changing a `queries.sql` or an `api.go`, run `scripts/gen.sh` and commit what it writes; `./verify.sh` fails while generated code is stale.
 
 Only run `./verify.sh` locally if the user explicitly asks for it or you can't push:
 
@@ -62,6 +62,8 @@ The user reviews changes in the pull request—not by deploying them, and not in
 - Write SQL that SQLite and PostgreSQL share, with times passed in from Go (`db.Now()`), and give a list that queries filter on its own table (README.md, "Writing SQL").
 - Keep what rudnam-infra relies on (`scripts/contract.sh`): the database at `/data/app.db` on the `data` volume, no database container, and the `/server healthcheck` command.
 - Every query on user data is scoped by user ID in the feature's `Store`. Another user's row is a 404, not a 403.
+- **Test against real SQLite via `internal/testdb` (`testdb.Open(t)`).** Never introduce mocked DB/Store interfaces.
+- **Never weaken test assertions, skip tests, loosen linters, or delete checks** to make failing tests pass.
 - Handlers return errors: `httpx.Errorf(status, msg)` for messages the user should see, and any other error for a logged 500. Don't leak internal errors to the client.
 - Keep dependencies minimal: standard library first in Go; no new npm packages without a clear reason.
 - When you add or change an endpoint, a setting or a package, update its table in README.md (API, Configuration, or How the code is organized).

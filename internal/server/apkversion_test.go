@@ -138,6 +138,7 @@ func writeAPK(t *testing.T, file string, manifest []byte, changelogJSON string) 
 }
 
 func TestParseManifestVersion(t *testing.T) {
+	t.Parallel()
 	for _, utf8Pool := range []bool{false, true} {
 		v, err := parseManifestVersion(binaryManifest(42, "1.2.42", utf8Pool))
 		if err != nil || v.Code != 42 || v.Name != "1.2.42" {
@@ -154,6 +155,7 @@ func TestParseManifestVersion(t *testing.T) {
 }
 
 func TestDownloadsHandler(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "app-template.apk")
 	h := downloads(file)
 	call := func(target string) string {

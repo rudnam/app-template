@@ -12,6 +12,7 @@ import (
 // The APK download, through the whole server. The version and changelog
 // are tested in apkversion_test.go.
 func TestAndroidDownload(t *testing.T) {
+	t.Parallel()
 	// Without ANDROID_APK: nothing offered.
 	ts := newTestServer(t)
 	if _, body := get(t, ts.URL+"/api/downloads"); body != `{"android":null}`+"\n" {
